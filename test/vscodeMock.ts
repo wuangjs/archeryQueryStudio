@@ -21,38 +21,8 @@ export interface Disposable {
   dispose(): void;
 }
 
-export class TreeItem {
-  description?: string;
-  tooltip?: unknown;
-  iconPath?: unknown;
-  contextValue?: string;
-  id?: string;
-  command?: unknown;
-
-  constructor(
-    public label: string,
-    public collapsibleState?: number,
-  ) {}
-}
-
-export const TreeItemCollapsibleState = { None: 0, Collapsed: 1, Expanded: 2 } as const;
 export const StatusBarAlignment = { Left: 1, Right: 2 } as const;
 export const ViewColumn = { Active: -1, One: 1, Two: 2 } as const;
-
-export class ThemeIcon {
-  constructor(
-    public id: string,
-    public color?: ThemeColor,
-  ) {}
-}
-
-export class ThemeColor {
-  constructor(public id: string) {}
-}
-
-export class MarkdownString {
-  constructor(public value = "") {}
-}
 
 interface UriValue {
   scheme: string;
@@ -79,11 +49,13 @@ export const Uri = {
 
 export const commands = {
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  executed: [] as string[],
   registerCommand(command: string, handler: (...args: unknown[]) => unknown): Disposable {
     this.handlers.set(command, handler);
     return { dispose: () => this.handlers.delete(command) };
   },
   async executeCommand(command: string, ...args: unknown[]): Promise<unknown> {
+    this.executed.push(command);
     return this.handlers.get(command)?.(...args);
   },
 };
@@ -98,17 +70,22 @@ export interface WebviewPanelMock {
     receive(message: unknown): void;
   };
   iconPath?: unknown;
-  reveal(): void;
+  visible: boolean;
+  reveal(column?: number): void;
+  revealedColumns: Array<number | undefined>;
+  createdColumn?: number;
   dispose(): void;
   onDidDispose(listener: () => void): Disposable;
+  onDidChangeViewState(listener: () => void): Disposable;
 }
 
 export const createdPanels: WebviewPanelMock[] = [];
 
-function createPanel(): WebviewPanelMock {
+function createPanel(column?: number): WebviewPanelMock {
   let disposeListener: (() => void) | undefined;
   let messageListener: ((message: unknown) => void) | undefined;
   const messages: unknown[] = [];
+  const revealedColumns: Array<number | undefined> = [];
   const panel: WebviewPanelMock = {
     webview: {
       html: "",
@@ -124,25 +101,35 @@ function createPanel(): WebviewPanelMock {
       },
       receive: (message: unknown) => messageListener?.(message),
     },
-    reveal: () => undefined,
+    reveal: (next?: number) => {
+      revealedColumns.push(next);
+      panel.visible = true;
+    },
+    revealedColumns,
+    createdColumn: column,
+    visible: false,
     dispose: () => disposeListener?.(),
     onDidDispose: (listener) => {
       disposeListener = listener;
       return { dispose: () => undefined };
     },
+    onDidChangeViewState: () => ({ dispose: () => undefined }),
   };
   createdPanels.push(panel);
   return panel;
 }
 
+export interface TreeViewMock {
+  message?: string;
+  dispose(): void;
+}
+
+export const createdTreeViews: TreeViewMock[] = [];
+
 export const window = {
   createOutputChannel: () => ({
     appendLine: () => undefined,
     show: () => undefined,
-    dispose: () => undefined,
-  }),
-  createTreeView: () => ({
-    message: undefined,
     dispose: () => undefined,
   }),
   createStatusBarItem: () => ({
@@ -153,7 +140,16 @@ export const window = {
     show: () => undefined,
     dispose: () => undefined,
   }),
-  createWebviewPanel: () => createPanel(),
+  createTreeView: (_viewId: string) => {
+    const view: TreeViewMock = { dispose: () => undefined };
+    createdTreeViews.push(view);
+    return view;
+  },
+  createWebviewPanel: (viewType: string, title: string, column?: number) => {
+    void viewType;
+    void title;
+    return createPanel(column);
+  },
   showErrorMessage: async () => undefined,
   showWarningMessage: async () => undefined,
   showSaveDialog: async () => undefined,
@@ -182,7 +178,9 @@ export const workspace = {
 
 export function resetMock(): void {
   commands.handlers.clear();
+  commands.executed.length = 0;
   createdPanels.length = 0;
+  createdTreeViews.length = 0;
 }
 
 export class ExtensionContextMock {

@@ -4,8 +4,10 @@ import { ConnectionStore } from "../src/services/connectionStore";
 import {
   commands,
   createdPanels,
+  createdTreeViews,
   ExtensionContextMock,
   resetMock,
+  ViewColumn,
 } from "./vscodeMock";
 
 beforeEach(() => {
@@ -13,20 +15,52 @@ beforeEach(() => {
 });
 
 describe("extension activation", () => {
-  it("registers the workbench commands and creates a panel on demand", async () => {
+  it("registers the workbench commands without a tree view", () => {
     const context = new ExtensionContextMock();
     activate(context as never);
-    expect([...commands.handlers.keys()]).toContain("archeryQueryStudio.openQueryConsole");
-    expect([...commands.handlers.keys()]).toContain("archeryQueryStudio.addConnection");
 
-    await commands.executeCommand("archeryQueryStudio.addConnection");
+    expect(createdTreeViews).toHaveLength(0);
+    const names = [...commands.handlers.keys()];
+    for (const name of [
+      "archeryQueryStudio.openQueryConsole",
+      "archeryQueryStudio.addConnection",
+      "archeryQueryStudio.editConnection",
+      "archeryQueryStudio.removeConnection",
+      "archeryQueryStudio.showLogs",
+    ]) {
+      expect(names).toContain(name);
+    }
+    for (const removed of [
+      "archeryQueryStudio.refreshExplorer",
+      "archeryQueryStudio.refreshNode",
+      "archeryQueryStudio.newQuery",
+      "archeryQueryStudio.selectTop100",
+      "archeryQueryStudio.describeTable",
+      "archeryQueryStudio.copyName",
+    ]) {
+      expect(names).not.toContain(removed);
+    }
+
+    for (const disposable of context.subscriptions) {
+      disposable.dispose();
+    }
+  });
+
+  it("opens the editor panel and bootstraps the saved connection list", async () => {
+    const context = new ExtensionContextMock();
+    activate(context as never);
+
+    await commands.executeCommand("archeryQueryStudio.openQueryConsole");
     expect(createdPanels).toHaveLength(1);
-    const html = createdPanels[0].webview.html;
-    expect(html).toContain("Content-Security-Policy");
-    expect(html).toContain("webview.js");
-    expect(html).toContain("webview.css");
-
     const panel = createdPanels[0];
+    // Both creation and reveal must target the active group, otherwise the
+    // workbench can end up in an existing split and look half-width.
+    expect(panel.createdColumn).toBe(ViewColumn.Active);
+    expect(panel.revealedColumns).toEqual([ViewColumn.Active]);
+    expect(panel.webview.html).toContain("Content-Security-Policy");
+    expect(panel.webview.html).toContain("webview.js");
+    expect(panel.webview.html).toContain("webview.css");
+
     panel.webview.receive({ type: "ready" });
     await tick();
     const bootstrap = panel.webview.messages.find(
@@ -35,6 +69,19 @@ describe("extension activation", () => {
     expect(bootstrap).toBeDefined();
     expect(bootstrap.connections).toEqual([]);
     expect(bootstrap.settings.defaultLimit).toBe(100);
+
+    for (const disposable of context.subscriptions) {
+      disposable.dispose();
+    }
+  });
+
+  it("saves a connection through the workbench and keeps secrets out of settings", async () => {
+    const context = new ExtensionContextMock();
+    activate(context as never);
+    await commands.executeCommand("archeryQueryStudio.addConnection");
+    const panel = createdPanels[0];
+    panel.webview.receive({ type: "ready" });
+    await tick();
 
     panel.webview.receive({
       type: "saveConnection",
@@ -68,7 +115,6 @@ describe("extension activation", () => {
     }
   });
 });
-
 function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 10));
 }

@@ -3,19 +3,21 @@ import { registerCommands } from "./commands";
 import { ArcheryService } from "./services/archeryService";
 import { ConnectionStore } from "./services/connectionStore";
 import { createLogger } from "./services/logger";
-import { ArcheryTreeProvider } from "./tree/archeryTreeProvider";
 import { QueryPanel } from "./webview/queryPanel";
+import { WorkbenchController } from "./webview/workbench";
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Archery Query Studio");
   const logger = createLogger(output);
   const store = new ConnectionStore(context);
   const service = new ArcheryService(store, logger);
-  const tree = new ArcheryTreeProvider(service, store);
-  const treeView = vscode.window.createTreeView("archeryQueryStudio.explorer", {
-    treeDataProvider: tree,
-    showCollapseAll: true,
-    canSelectMany: false,
+
+  const controller = new WorkbenchController({
+    context,
+    extensionVersion: String(context.extension.packageJSON.version ?? "0.1.0"),
+    store,
+    service,
+    logger,
   });
 
   const panel = new QueryPanel({
@@ -24,7 +26,7 @@ export function activate(context: vscode.ExtensionContext): void {
     extensionVersion: String(context.extension.packageJSON.version ?? "0.1.0"),
     store,
     service,
-    tree: () => tree,
+    controller,
     logger,
     onShowLogs: () => output.show(true),
   });
@@ -32,7 +34,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 30);
   status.name = "Archery Query Studio";
   status.text = "$(database) Archery";
-  status.tooltip = "打开 Archery SQL 查询工作台";
+  status.tooltip = "打开 Archery SQL 工作台";
   status.command = "archeryQueryStudio.openQueryConsole";
   status.show();
 
@@ -48,8 +50,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerCommands(context, {
     store,
     service,
-    tree,
-    panel,
+    controller,
     output,
   });
 
@@ -57,15 +58,13 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     store,
     service,
-    tree,
-    treeView,
+    controller,
     status,
     { dispose: () => panel.dispose() },
     store.onDidChange(updateStatus),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("archeryQueryStudio")) {
         service.invalidateAll();
-        tree.refresh();
       }
     }),
   );

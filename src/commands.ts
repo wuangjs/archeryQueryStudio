@@ -1,21 +1,17 @@
 import * as vscode from "vscode";
-import type { OpenQueryContext } from "./webview/protocol";
-import type { QueryPanel } from "./webview/queryPanel";
+import type { WorkbenchController } from "./webview/workbench";
 import type { ArcheryService } from "./services/archeryService";
 import type { ConnectionStore } from "./services/connectionStore";
-import { buildSelect } from "./sql";
-import { ArcheryNode, ArcheryTreeProvider } from "./tree/archeryTreeProvider";
 
 export interface CommandDependencies {
   store: ConnectionStore;
   service: ArcheryService;
-  tree: ArcheryTreeProvider;
-  panel: QueryPanel;
+  controller: WorkbenchController;
   output: vscode.OutputChannel;
 }
 
 export function registerCommands(context: vscode.ExtensionContext, deps: CommandDependencies): void {
-  const { store, service, tree, panel, output } = deps;
+  const { store, service, controller, output } = deps;
 
   const register = (command: string, handler: (...args: unknown[]) => unknown | Promise<unknown>): void => {
     context.subscriptions.push(
@@ -32,32 +28,22 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
   };
 
   register("archeryQueryStudio.addConnection", async () => {
-    await panel.showConnectionForm();
+    await controller.showConnectionForm();
   });
 
   register("archeryQueryStudio.openQueryConsole", async () => {
-    await panel.show();
+    await controller.show();
   });
 
-  register("archeryQueryStudio.refreshExplorer", async () => {
-    service.invalidateAll();
-    tree.refresh();
-    panel.postConnections();
-  });
-
-  register("archeryQueryStudio.refreshNode", async (arg) => {
-    tree.refreshNode(asNode(arg));
-  });
-
-  register("archeryQueryStudio.editConnection", async (arg) => {
-    const connectionId = await pickConnectionId(arg, store);
+  register("archeryQueryStudio.editConnection", async () => {
+    const connectionId = await pickConnectionId(store);
     if (connectionId) {
-      await panel.showConnectionForm(connectionId);
+      await controller.showConnectionForm(connectionId);
     }
   });
 
-  register("archeryQueryStudio.removeConnection", async (arg) => {
-    const connectionId = await pickConnectionId(arg, store);
+  register("archeryQueryStudio.removeConnection", async () => {
+    const connectionId = await pickConnectionId(store);
     if (!connectionId) {
       return;
     }
@@ -75,66 +61,8 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
     }
     await store.remove(connectionId);
     service.invalidateConnection(connectionId, true);
-    tree.refresh();
-    panel.notifyConnectionRemoved(connectionId);
-    panel.postConnections();
-  });
-
-  register("archeryQueryStudio.newQuery", async (arg) => {
-    const node = asNode(arg);
-    const contextValue = node ? nodeToContext(node) : {};
-    await panel.show({ context: { ...contextValue, newTab: true } });
-  });
-
-  register("archeryQueryStudio.selectTop100", async (arg) => {
-    const node = asNode(arg);
-    if (!node || node.kind !== "table" || !node.tableName) {
-      return;
-    }
-    const sql = buildSelect({
-      dbType: node.dbType,
-      dbName: node.dbName,
-      schemaName: node.schemaName,
-      tableName: node.tableName,
-    });
-    await panel.show({
-      context: {
-        connectionId: node.connectionId,
-        instanceName: node.instanceName,
-        dbName: node.dbName,
-        schemaName: node.schemaName,
-        tableName: node.tableName,
-        dbType: node.dbType,
-        sql,
-        newTab: true,
-        autoRun: true,
-      },
-    });
-  });
-
-  register("archeryQueryStudio.describeTable", async (arg) => {
-    const node = asNode(arg);
-    if (!node || node.kind !== "table" || !node.tableName) {
-      return;
-    }
-    await panel.show({
-      context: {
-        ...nodeToContext(node),
-        describe: true,
-        newTab: true,
-      },
-    });
-  });
-
-  register("archeryQueryStudio.copyName", async (arg) => {
-    const node = asNode(arg);
-    if (!node) {
-      return;
-    }
-    const name =
-      node.tableName ?? node.dbName ?? node.instanceName ?? node.connectionName;
-    await vscode.env.clipboard.writeText(name);
-    void vscode.window.setStatusBarMessage(`已复制：${name}`, 2000);
+    controller.notifyConnectionRemoved(connectionId);
+    controller.postConnections();
   });
 
   register("archeryQueryStudio.showLogs", async () => {
@@ -142,18 +70,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
   });
 }
 
-function asNode(value: unknown): ArcheryNode | undefined {
-  return value instanceof ArcheryNode ? value : undefined;
-}
-
-async function pickConnectionId(
-  arg: unknown,
-  store: ConnectionStore,
-): Promise<string | undefined> {
-  const node = asNode(arg);
-  if (node) {
-    return node.connectionId;
-  }
+async function pickConnectionId(store: ConnectionStore): Promise<string | undefined> {
   const connections = store.list();
   if (connections.length === 0) {
     await vscode.commands.executeCommand("archeryQueryStudio.addConnection");
@@ -172,15 +89,4 @@ async function pickConnectionId(
     { title: "选择 Archery 连接", placeHolder: "请选择要操作的连接" },
   );
   return picked?.id;
-}
-
-function nodeToContext(node: ArcheryNode): OpenQueryContext {
-  return {
-    connectionId: node.connectionId,
-    instanceName: node.instanceName,
-    dbName: node.dbName,
-    schemaName: node.schemaName,
-    tableName: node.tableName,
-    dbType: node.dbType,
-  };
 }

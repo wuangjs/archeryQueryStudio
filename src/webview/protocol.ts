@@ -109,7 +109,7 @@ export type RequestPayload =
   | { type: "saveSqlFile"; sql: string; suggestedName?: string }
   | { type: "openSqlFile" }
   | { type: "persistState"; snapshot: WorkbenchSnapshot }
-  | { type: "refreshExplorer" }
+  | { type: "invalidateCache" }
   | { type: "openSettings" }
   | { type: "showLogs" }
   | { type: "openConnectionForm"; connectionId?: string }

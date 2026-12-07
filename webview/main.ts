@@ -148,6 +148,7 @@ function mount(): void {
   renderAll();
   restoreSplitter();
   restoreSidebar();
+  observeLayout();
   bridge.ready();
   byId<HTMLButtonElement>("clear-filter").hidden = true;
   missingBootstrapTimer = window.setTimeout(() => {
@@ -180,7 +181,7 @@ function shellHtml(): string {
       </div>
       <div class="titlebar-spacer"></div>
       <div class="titlebar-actions">
-        <button id="refresh-catalog" class="icon-btn" title="刷新对象树">${icon("refresh")}</button>
+        <button id="refresh-catalog" class="icon-btn" title="刷新对象列表">${icon("refresh")}</button>
         <button id="open-settings" class="icon-btn" title="打开插件设置">${icon("settings")}</button>
         <button id="show-logs" class="icon-btn" title="查看插件日志">${icon("terminal")}</button>
       </div>
@@ -1780,7 +1781,7 @@ function renderResultTab(body: HTMLElement, tab: TabState): void {
   table.className = fieldNeedle ? "grid column-filtered" : "grid";
   const colgroup = document.createElement("colgroup");
   const indexCol = document.createElement("col");
-  indexCol.style.width = "64px";
+  indexCol.style.width = "40px";
   colgroup.append(indexCol);
   shownColumns.forEach(({ name, index }) => {
     const col = document.createElement("col");
@@ -1820,10 +1821,7 @@ function renderResultTab(body: HTMLElement, tab: TabState): void {
     }
     updateSelectionUi(tab);
   });
-  const hash = document.createElement("span");
-  hash.className = "row-index";
-  hash.textContent = "#";
-  indexHeadInner.append(selectAll, hash);
+  indexHeadInner.append(selectAll);
   indexHeader.append(indexHeadInner);
   headerRow.append(indexHeader);
   shownColumns.forEach(({ name: column, index }) => {
@@ -1889,10 +1887,7 @@ function renderResultTab(body: HTMLElement, tab: TabState): void {
       }
       updateSelectionUi(tab);
     });
-    const rowIndex = document.createElement("span");
-    rowIndex.className = "row-index";
-    rowIndex.textContent = String(entry.originalIndex + 1);
-    rowNumberInner.append(rowCheckbox, rowIndex);
+    rowNumberInner.append(rowCheckbox);
     rowNumber.append(rowNumberInner);
     tr.append(rowNumber);
     shownColumns.forEach(({ index: columnIndex }) => {
@@ -2163,83 +2158,101 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
   }
   const seq = ++catalogSeq;
   const previousDb = state.catalog.dbName;
-  state.catalog = { ...emptyCatalog(), instancesLoading: true };
-  renderInstanceSelect();
-  renderSchemaSelect();
-  renderDbList();
-  renderTableList();
-  renderContext();
+  const reuseCatalog = !force && state.catalog.connectionId === connectionId;
 
-  let instances: ArcheryInstance[];
-  try {
-    const data = await bridge.request<ListInstancesData>({
-      type: "listInstances",
-      connectionId,
-      force,
-    });
-    instances = data.instances;
-  } catch (error) {
+  let instance =
+    reuseCatalog && tab.instanceName
+      ? state.catalog.instances.find((item) => item.instance_name === tab.instanceName)
+      : undefined;
+  if (!instance) {
+    state.catalog = { ...emptyCatalog(), connectionId, instancesLoading: true };
+    renderAllSidebar();
+    let instances: ArcheryInstance[];
+    try {
+      const data = await bridge.request<ListInstancesData>({
+        type: "listInstances",
+        connectionId,
+        force,
+      });
+      instances = data.instances;
+    } catch (error) {
+      if (seq !== catalogSeq) {
+        return;
+      }
+      state.catalog.instancesLoading = false;
+      state.catalog.error = toQueryError(error);
+      renderAllSidebar();
+      return;
+    }
     if (seq !== catalogSeq) {
       return;
     }
+    state.catalog.instances = instances;
     state.catalog.instancesLoading = false;
-    state.catalog.error = toQueryError(error);
-    renderAllSidebar();
-    return;
+    if (!instances.length) {
+      clearTabCatalog(tab);
+      renderAllSidebar();
+      return;
+    }
+    instance =
+      instances.find((item) => item.instance_name === tab.instanceName) ?? instances[0];
   }
-  if (seq !== catalogSeq) {
-    return;
-  }
-  state.catalog.instances = instances;
-  state.catalog.instancesLoading = false;
-  if (!instances.length) {
-    clearTabCatalog(tab);
-    renderAllSidebar();
-    return;
-  }
-  const instance =
-    instances.find((item) => item.instance_name === tab.instanceName) ?? instances[0];
+  state.catalog.connectionId = connectionId;
   tab.instanceName = instance.instance_name;
   tab.dbType = instance.db_type;
   state.catalog.instanceName = instance.instance_name;
   renderAllSidebar();
 
-  state.catalog.databasesLoading = true;
-  renderAllSidebar();
-  let databases: ResourceItem[];
-  try {
-    const data = await bridge.request<ListResourcesData>({
-      type: "listResources",
-      connectionId,
-      instanceName: instance.instance_name,
-      resourceType: "database",
-      force,
-    });
-    databases = data.items;
-  } catch (error) {
+  // Switching database or schema keeps the instance and database lists valid;
+  // only refetch databases when the cache cannot serve the tab.
+  let database =
+    reuseCatalog && tab.dbName
+      ? state.catalog.databases.find((item) => item.name === tab.dbName)
+      : undefined;
+  if (!database) {
+    state.catalog.databasesLoading = true;
+    renderAllSidebar();
+    let databases: ResourceItem[];
+    try {
+      const data = await bridge.request<ListResourcesData>({
+        type: "listResources",
+        connectionId,
+        instanceName: instance.instance_name,
+        resourceType: "database",
+        force,
+      });
+      databases = data.items;
+    } catch (error) {
+      if (seq !== catalogSeq) {
+        return;
+      }
+      state.catalog.databasesLoading = false;
+      state.catalog.error = toQueryError(error);
+      renderAllSidebar();
+      return;
+    }
     if (seq !== catalogSeq) {
       return;
     }
+    state.catalog.databases = databases;
     state.catalog.databasesLoading = false;
-    state.catalog.error = toQueryError(error);
-    renderAllSidebar();
-    return;
+    if (!databases.length) {
+      tab.dbName = "";
+      tab.schemaName = "";
+      tab.tableName = "";
+      renderAllSidebar();
+      return;
+    }
+    database = databases.find((item) => item.name === tab.dbName) ?? databases[0];
   }
-  if (seq !== catalogSeq) {
-    return;
-  }
-  state.catalog.databases = databases;
-  state.catalog.databasesLoading = false;
-  if (!databases.length) {
-    tab.dbName = "";
-    tab.schemaName = "";
-    tab.tableName = "";
-    renderAllSidebar();
-    return;
-  }
-  const database = databases.find((item) => item.name === tab.dbName) ?? databases[0];
-  if (previousDb !== database.name) {
+  const databaseChanged = previousDb !== database.name;
+  if (databaseChanged) {
     resetTableFilter();
+    tab.schemaName = "";
+    state.catalog.schemas = [];
+    state.catalog.schemaName = "";
+    state.catalog.tables = [];
+    state.catalog.tablesError = undefined;
   }
   tab.dbName = database.name;
   state.catalog.dbName = database.name;
@@ -2247,27 +2260,30 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
 
   let schemaName = "";
   if (isSchemaDbType(instance.db_type)) {
-    state.catalog.schemasLoading = true;
-    renderAllSidebar();
-    let schemas: ResourceItem[] = [];
-    try {
-      const data = await bridge.request<ListResourcesData>({
-        type: "listResources",
-        connectionId,
-        instanceName: instance.instance_name,
-        resourceType: "schema",
-        dbName: database.name,
-        force,
-      });
-      schemas = data.items;
-    } catch {
-      schemas = [];
+    let schemas = databaseChanged || force ? [] : state.catalog.schemas;
+    if (!schemas.length) {
+      state.catalog.schemasLoading = true;
+      state.catalog.schemas = [];
+      renderAllSidebar();
+      try {
+        const data = await bridge.request<ListResourcesData>({
+          type: "listResources",
+          connectionId,
+          instanceName: instance.instance_name,
+          resourceType: "schema",
+          dbName: database.name,
+          force,
+        });
+        schemas = data.items;
+      } catch {
+        schemas = [];
+      }
+      if (seq !== catalogSeq) {
+        return;
+      }
+      state.catalog.schemas = schemas;
+      state.catalog.schemasLoading = false;
     }
-    if (seq !== catalogSeq) {
-      return;
-    }
-    state.catalog.schemas = schemas;
-    state.catalog.schemasLoading = false;
     if (schemas.length) {
       const previousSchema = schemas.find((item) => item.name === tab.schemaName);
       schemaName = (previousSchema ?? schemas[0]).name;
@@ -2314,6 +2330,9 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
 
 function catalogMatches(tab: TabState): boolean {
   if (!state.catalog.instances.length) {
+    return false;
+  }
+  if (state.catalog.connectionId !== (tab.connectionId ?? state.activeConnectionId)) {
     return false;
   }
   if (state.catalog.instanceName !== tab.instanceName) {
@@ -2474,6 +2493,23 @@ function prepareQueryTab(context: QueryTabContext): TabState {
   return tab;
 }
 
+function findTableTab(context: {
+  connectionId: string;
+  instanceName: string;
+  dbName: string;
+  schemaName: string;
+  tableName: string;
+}): TabState | undefined {
+  return state.tabs.find(
+    (tab) =>
+      tab.connectionId === context.connectionId &&
+      tab.instanceName === context.instanceName &&
+      tab.dbName === context.dbName &&
+      tab.schemaName === context.schemaName &&
+      tab.tableName === context.tableName,
+  );
+}
+
 function queryTable(tableName: string): void {
   if (!isRedisInstance()) {
     rememberTableFilter(tableFilter);
@@ -2488,6 +2524,17 @@ function queryTable(tableName: string): void {
   const schemaName = state.catalog.schemaName;
   const dbName = state.catalog.dbName;
   const dbType = instance?.db_type ?? activeTab(state)?.dbType ?? "";
+  const existing = findTableTab({
+    connectionId: state.activeConnectionId,
+    instanceName,
+    dbName,
+    schemaName,
+    tableName,
+  });
+  if (existing) {
+    activateTab(existing.id);
+    return;
+  }
   if (isRedisDbType(dbType)) {
     void openRedisKey(tableName, {
       connectionId: state.activeConnectionId,
@@ -3617,6 +3664,7 @@ function closeTabs(ids: Set<string>, fallbackTabId?: string): void {
   }
   const activeId = state.activeTabId;
   const activeIndex = state.tabs.findIndex((tab) => tab.id === activeId);
+  const previousActive = state.tabs.find((tab) => tab.id === activeId);
   for (const tab of state.tabs) {
     if (ids.has(tab.id) && tab.requestId) {
       bridge.cancel(tab.requestId);
@@ -3624,10 +3672,7 @@ function closeTabs(ids: Set<string>, fallbackTabId?: string): void {
   }
   state.tabs = state.tabs.filter((tab) => !ids.has(tab.id));
   if (!state.tabs.length) {
-    const replacement = createTab(state, {
-      connectionId: state.activeConnectionId,
-      limit: state.settings.defaultLimit,
-    });
+    const replacement = createBlankTab(previousActive);
     state.tabs.push(replacement);
     state.activeTabId = replacement.id;
   } else if (activeId && ids.has(activeId)) {
@@ -3648,21 +3693,27 @@ function closeTabs(ids: Set<string>, fallbackTabId?: string): void {
 }
 
 function newTab(): void {
-  const current = activeTab(state);
-  const tab = createTab(state, {
-    connectionId: current?.connectionId ?? state.activeConnectionId,
-    instanceName: state.catalog.instanceName || current?.instanceName,
-    dbName: state.catalog.dbName || current?.dbName,
-    schemaName: state.catalog.schemaName || current?.schemaName,
-    dbType: current?.dbType || selectedInstance()?.db_type,
-    limit: state.settings.defaultLimit,
-  });
+  const tab = createBlankTab();
   state.tabs.push(tab);
   state.activeTabId = tab.id;
   editor.setValue("");
   editor.focus();
   renderAll();
   schedulePersist();
+}
+
+/** Blank query tab that keeps the current instance/database selection so that
+ * opening or closing tabs does not reset the sidebar pickers. */
+function createBlankTab(reference?: TabState): TabState {
+  const current = reference ?? activeTab(state);
+  return createTab(state, {
+    connectionId: current?.connectionId ?? state.activeConnectionId,
+    instanceName: current?.instanceName || state.catalog.instanceName,
+    dbName: current?.dbName || state.catalog.dbName,
+    schemaName: current?.schemaName || state.catalog.schemaName,
+    dbType: current?.dbType || selectedInstance()?.db_type,
+    limit: state.settings.defaultLimit,
+  });
 }
 
 function closeTab(tabId: string): void {
@@ -3676,10 +3727,7 @@ function closeTab(tabId: string): void {
   }
   state.tabs.splice(index, 1);
   if (!state.tabs.length) {
-    const replacement = createTab(state, {
-      connectionId: state.activeConnectionId,
-      limit: state.settings.defaultLimit,
-    });
+    const replacement = createBlankTab(tab);
     state.tabs.push(replacement);
     state.activeTabId = replacement.id;
   } else if (state.activeTabId === tabId) {
@@ -4360,7 +4408,7 @@ async function loadHistoryEntry(id: number): Promise<void> {
 
 async function refreshCatalog(): Promise<void> {
   const tab = activeTab(state);
-  void bridge.request({ type: "refreshExplorer" }).catch(() => undefined);
+  void bridge.request({ type: "invalidateCache" }).catch(() => undefined);
   if (tab) {
     state.catalog.instances = [];
     state.catalog.tables = [];
@@ -4907,6 +4955,29 @@ function bindSidebarResizer(): void {
   });
 }
 
+function observeLayout(): void {
+  // The editor panel can be resized (split groups, panel drag, window resize).
+  // CodeMirror needs a refresh after the viewport changes size; otherwise it
+  // keeps the width it measured on first paint and looks half-width.
+  if (typeof ResizeObserver === "undefined") {
+    return;
+  }
+  let frame = 0;
+  const observer = new ResizeObserver(() => {
+    if (frame) {
+      window.cancelAnimationFrame(frame);
+    }
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      editor?.refresh();
+      if (state.sidebarOpen) {
+        applySidebarWidth(byId<HTMLElement>("sidebar").getBoundingClientRect().width);
+      }
+    });
+  });
+  observer.observe(document.body);
+}
+
 function bindSplitter(): void {
   const splitter = byId<HTMLElement>("splitter");
   const workspace = byId<HTMLElement>("workspace");
@@ -4970,10 +5041,15 @@ function toggleSidebar(): void {
 }
 
 function restoreSidebar(): void {
+  // The in-workbench browser stays available by default; it can be collapsed
+  // from the title bar and that choice is remembered per surface.
+  state.sidebarOpen = true;
   try {
     const saved = window.localStorage.getItem("archeryQueryStudio.sidebar");
     if (saved === "closed") {
       state.sidebarOpen = false;
+    } else if (saved === "open") {
+      state.sidebarOpen = true;
     }
   } catch {
     // ignore

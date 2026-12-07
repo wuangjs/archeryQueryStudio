@@ -69,6 +69,8 @@ export interface TabState {
 }
 
 export interface CatalogState {
+  /** Connection the cached instances belong to; stale caches are not reused. */
+  connectionId?: string;
   instances: ArcheryInstance[];
   instanceName: string;
   databases: ResourceItem[];

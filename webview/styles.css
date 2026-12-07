@@ -737,7 +737,7 @@ body.resizing-sidebar .sidebar {
   text-align: left;
   font-size: var(--object-font-size);
   line-height: 1.35;
-  white-space: normal;
+  white-space: nowrap;
   overflow: hidden;
 }
 
@@ -804,10 +804,9 @@ body.resizing-sidebar .sidebar {
 .object-name {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: visible;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-foot {
@@ -1511,9 +1510,9 @@ body.resizing-sidebar .sidebar {
   position: sticky;
   left: 0;
   z-index: 2;
-  width: 64px;
-  min-width: 64px;
-  max-width: 64px;
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
   padding: 0 6px;
   color: color-mix(in srgb, var(--muted) 70%, transparent);
   background: var(--vscode-editorGutter-background, var(--editor-bg));
@@ -1525,8 +1524,7 @@ body.resizing-sidebar .sidebar {
 .row-number-inner {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
+  justify-content: center;
   height: 100%;
 }
 
@@ -1537,12 +1535,6 @@ body.resizing-sidebar .sidebar {
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
-}
-
-.row-index {
-  min-width: 18px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 .grid th.row-number {
@@ -1581,7 +1573,10 @@ body.selecting-rows .grid tbody tr {
 
 .grid tbody tr.row-selected td,
 .grid tbody tr.row-selected:hover td {
-  background: color-mix(in srgb, var(--accent) 15%, var(--editor-bg));
+  background: var(
+    --vscode-editor-selectionBackground,
+    color-mix(in srgb, var(--accent) 35%, var(--editor-bg))
+  );
 }
 
 .grid tbody td[data-cell-row] {
@@ -1609,6 +1604,7 @@ body.selecting-rows .grid tbody tr {
 .grid tbody tr.row-selected:hover td.cell-selected {
   background: var(--vscode-button-background, #0e639c);
   color: var(--vscode-button-foreground, #ffffff);
+  box-shadow: none;
 }
 
 .grid tbody td.cell-modified {
@@ -1659,7 +1655,16 @@ body.selecting-rows .grid tbody tr {
 }
 
 .grid tbody tr.row-selected td.row-number {
-  background: color-mix(in srgb, var(--accent) 15%, var(--vscode-editorGutter-background, var(--editor-bg)));
+  background: var(
+    --vscode-editor-selectionBackground,
+    color-mix(
+      in srgb,
+      var(--accent) 50%,
+      var(--vscode-editorGutter-background, var(--editor-bg))
+    )
+  );
+  color: var(--text);
+  box-shadow: inset 3px 0 0 var(--vscode-focusBorder, var(--accent));
 }
 
 .grid th.filler-col,
@@ -2735,6 +2740,7 @@ body.selecting-rows .grid tbody tr {
   background: transparent;
 }
 
+/* ---------- narrow widths ---------- */
 @media (max-width: 1050px) {
   .grid-filter-hint {
     display: none;
