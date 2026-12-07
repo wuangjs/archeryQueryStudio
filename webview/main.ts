@@ -994,7 +994,7 @@ function renderInstanceSelect(): void {
 function renderSchemaSelect(): void {
   const field = byId<HTMLElement>("schema-field");
   const select = byId<HTMLSelectElement>("schema-select");
-  const show = isSchemaDbType(activeTab(state)?.dbType || selectedInstance()?.db_type) &&
+  const show = isSchemaDbType(selectedInstance()?.db_type || activeTab(state)?.dbType) &&
     (state.catalog.schemasLoading || state.catalog.schemas.length > 0);
   field.hidden = !show;
   if (!show) {
@@ -1110,15 +1110,15 @@ async function searchRedisKeys(pattern: string): Promise<void> {
   const tab = activeTab(state);
   if (
     !tab?.connectionId ||
-    !tab.instanceName ||
-    !tab.dbName ||
+    !state.catalog.instanceName ||
+    !state.catalog.dbName ||
     !isRedisInstance()
   ) {
     return;
   }
   const connectionId = tab.connectionId;
-  const instanceName = tab.instanceName;
-  const dbName = tab.dbName;
+  const instanceName = state.catalog.instanceName;
+  const dbName = state.catalog.dbName;
   const tabId = tab.id;
   const seq = ++redisSearchSeq;
   state.catalog.tablesLoading = true;
@@ -1262,6 +1262,12 @@ function renderTableList(): void {
   const list = byId<HTMLElement>("table-list");
   const count = byId<HTMLElement>("table-count");
   const active = activeTab(state);
+  const activeTable =
+    active &&
+    active.dbName === state.catalog.dbName &&
+    active.schemaName === state.catalog.schemaName
+      ? active.tableName
+      : "";
   const redis = isRedisInstance();
   applyTableFilterUi();
   const sectionLabel = byId<HTMLElement>("table-section-label");
@@ -1294,7 +1300,7 @@ function renderTableList(): void {
   });
   if (signature === tableListSignature && list.childElementCount > 0) {
     for (const item of list.querySelectorAll<HTMLElement>("[data-table]")) {
-      item.classList.toggle("active", item.dataset.table === active?.tableName);
+      item.classList.toggle("active", item.dataset.table === activeTable);
     }
     return;
   }
@@ -1346,7 +1352,7 @@ function renderTableList(): void {
       row.className = "table-row";
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `object-item${table.name === active?.tableName ? " active" : ""}`;
+      button.className = `object-item${table.name === activeTable ? " active" : ""}`;
       button.dataset.table = table.name;
       button.title = redis
         ? `${table.name}（单击查询 Key 内容）`
@@ -2131,7 +2137,17 @@ function historyCard(entry: QueryLogEntry): HTMLElement {
   return card;
 }
 
-async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
+interface CatalogBrowse {
+  instanceName?: string;
+  dbName?: string;
+  schemaName?: string;
+}
+
+async function syncCatalog(
+  tab: TabState,
+  force: boolean,
+  browse?: CatalogBrowse,
+): Promise<void> {
   const connectionId = tab.connectionId ?? state.activeConnectionId;
   if (!connectionId) {
     state.catalog = emptyCatalog();
@@ -2144,9 +2160,30 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
   }
   state.activeConnectionId = connectionId;
   tab.connectionId = connectionId;
-  if (!force && catalogMatches(tab)) {
+  // 浏览模式（切换实例/数据库/schema）只决定左侧对象浏览器显示什么，
+  // 不回写当前查询标签的上下文，避免查询 SQL 的面包屑被浏览操作改掉。
+  const browsing = browse !== undefined;
+  const targetInstance = browsing
+    ? browse.instanceName ?? state.catalog.instanceName
+    : tab.instanceName;
+  const targetDb = browsing ? browse.dbName ?? state.catalog.dbName : tab.dbName;
+  const targetSchema = browsing ? browse.schemaName ?? state.catalog.schemaName : tab.schemaName;
+  const targetDbType = browsing
+    ? state.catalog.instances.find((item) => item.instance_name === targetInstance)?.db_type ??
+      tab.dbType
+    : tab.dbType;
+  if (
+    !force &&
+    catalogMatches({
+      connectionId,
+      instanceName: targetInstance,
+      dbName: targetDb,
+      schemaName: targetSchema,
+      dbType: targetDbType,
+    })
+  ) {
     updateCompletions(tab);
-    if (tab.tableName) {
+    if (!browsing && tab.tableName) {
       void loadColumns(tab);
     }
     renderInstanceSelect();
@@ -2161,8 +2198,8 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
   const reuseCatalog = !force && state.catalog.connectionId === connectionId;
 
   let instance =
-    reuseCatalog && tab.instanceName
-      ? state.catalog.instances.find((item) => item.instance_name === tab.instanceName)
+    reuseCatalog && targetInstance
+      ? state.catalog.instances.find((item) => item.instance_name === targetInstance)
       : undefined;
   if (!instance) {
     state.catalog = { ...emptyCatalog(), connectionId, instancesLoading: true };
@@ -2190,24 +2227,34 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
     state.catalog.instances = instances;
     state.catalog.instancesLoading = false;
     if (!instances.length) {
-      clearTabCatalog(tab);
+      if (browsing) {
+        state.catalog.dbName = "";
+        state.catalog.schemaName = "";
+        state.catalog.databases = [];
+        state.catalog.schemas = [];
+        state.catalog.tables = [];
+      } else {
+        clearTabCatalog(tab);
+      }
       renderAllSidebar();
       return;
     }
     instance =
-      instances.find((item) => item.instance_name === tab.instanceName) ?? instances[0];
+      instances.find((item) => item.instance_name === targetInstance) ?? instances[0];
   }
   state.catalog.connectionId = connectionId;
-  tab.instanceName = instance.instance_name;
-  tab.dbType = instance.db_type;
+  if (!browsing) {
+    tab.instanceName = instance.instance_name;
+    tab.dbType = instance.db_type;
+  }
   state.catalog.instanceName = instance.instance_name;
   renderAllSidebar();
 
   // Switching database or schema keeps the instance and database lists valid;
   // only refetch databases when the cache cannot serve the tab.
   let database =
-    reuseCatalog && tab.dbName
-      ? state.catalog.databases.find((item) => item.name === tab.dbName)
+    reuseCatalog && targetDb
+      ? state.catalog.databases.find((item) => item.name === targetDb)
       : undefined;
   if (!database) {
     state.catalog.databasesLoading = true;
@@ -2237,24 +2284,33 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
     state.catalog.databases = databases;
     state.catalog.databasesLoading = false;
     if (!databases.length) {
-      tab.dbName = "";
-      tab.schemaName = "";
-      tab.tableName = "";
+      if (!browsing) {
+        tab.dbName = "";
+        tab.schemaName = "";
+        tab.tableName = "";
+      }
+      state.catalog.dbName = "";
+      state.catalog.schemaName = "";
+      state.catalog.tables = [];
       renderAllSidebar();
       return;
     }
-    database = databases.find((item) => item.name === tab.dbName) ?? databases[0];
+    database = databases.find((item) => item.name === targetDb) ?? databases[0];
   }
   const databaseChanged = previousDb !== database.name;
   if (databaseChanged) {
     resetTableFilter();
-    tab.schemaName = "";
+    if (!browsing) {
+      tab.schemaName = "";
+    }
     state.catalog.schemas = [];
     state.catalog.schemaName = "";
     state.catalog.tables = [];
     state.catalog.tablesError = undefined;
   }
-  tab.dbName = database.name;
+  if (!browsing) {
+    tab.dbName = database.name;
+  }
   state.catalog.dbName = database.name;
   renderAllSidebar();
 
@@ -2285,11 +2341,13 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
       state.catalog.schemasLoading = false;
     }
     if (schemas.length) {
-      const previousSchema = schemas.find((item) => item.name === tab.schemaName);
+      const previousSchema = schemas.find((item) => item.name === targetSchema);
       schemaName = (previousSchema ?? schemas[0]).name;
     }
   }
-  tab.schemaName = schemaName;
+  if (!browsing) {
+    tab.schemaName = schemaName;
+  }
   state.catalog.schemaName = schemaName;
   renderAllSidebar();
 
@@ -2310,7 +2368,7 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
     }
     state.catalog.tables = data.items;
     state.catalog.tablesLoading = false;
-    if (tab.tableName && !data.items.some((item) => item.name === tab.tableName)) {
+    if (!browsing && tab.tableName && !data.items.some((item) => item.name === tab.tableName)) {
       tab.tableName = "";
     }
   } catch (error) {
@@ -2322,29 +2380,35 @@ async function syncCatalog(tab: TabState, force: boolean): Promise<void> {
   }
   renderAllSidebar();
   updateCompletions(tab);
-  if (tab.tableName) {
+  if (!browsing && tab.tableName) {
     void loadColumns(tab);
   }
   schedulePersist();
 }
 
-function catalogMatches(tab: TabState): boolean {
+function catalogMatches(target: {
+  connectionId: string;
+  instanceName: string;
+  dbName: string;
+  schemaName: string;
+  dbType: string;
+}): boolean {
   if (!state.catalog.instances.length) {
     return false;
   }
-  if (state.catalog.connectionId !== (tab.connectionId ?? state.activeConnectionId)) {
+  if (state.catalog.connectionId !== target.connectionId) {
     return false;
   }
-  if (state.catalog.instanceName !== tab.instanceName) {
+  if (state.catalog.instanceName !== target.instanceName) {
     return false;
   }
-  if (state.catalog.dbName !== tab.dbName) {
+  if (state.catalog.dbName !== target.dbName) {
     return false;
   }
-  if (isSchemaDbType(tab.dbType) && state.catalog.schemaName !== tab.schemaName) {
+  if (isSchemaDbType(target.dbType) && state.catalog.schemaName !== target.schemaName) {
     return false;
   }
-  return state.catalog.tables.length > 0 || tab.dbName === "";
+  return state.catalog.tables.length > 0 || target.dbName === "";
 }
 
 function renderAllSidebar(): void {
@@ -2383,16 +2447,8 @@ async function changeInstance(instanceName: string): Promise<void> {
   if (!tab) {
     return;
   }
-  tab.instanceName = instanceName;
-  tab.dbName = "";
-  tab.schemaName = "";
-  tab.tableName = "";
-  tab.dbType = state.catalog.instances.find((item) => item.instance_name === instanceName)?.db_type ?? "";
-  resetTabQueryState(tab);
   resetTableFilter();
-  renderAllSidebar();
-  schedulePersist();
-  await syncCatalog(tab, false);
+  await syncCatalog(tab, false, { instanceName, dbName: "", schemaName: "" });
 }
 
 async function changeDatabase(dbName: string): Promise<void> {
@@ -2403,14 +2459,8 @@ async function changeDatabase(dbName: string): Promise<void> {
   if (state.catalog.dbName === dbName) {
     return;
   }
-  tab.dbName = dbName;
-  tab.schemaName = "";
-  tab.tableName = "";
-  resetTabQueryState(tab);
   resetTableFilter();
-  renderAllSidebar();
-  schedulePersist();
-  await syncCatalog(tab, false);
+  await syncCatalog(tab, false, { dbName, schemaName: "" });
 }
 
 async function changeSchema(schemaName: string): Promise<void> {
@@ -2418,12 +2468,7 @@ async function changeSchema(schemaName: string): Promise<void> {
   if (!tab) {
     return;
   }
-  tab.schemaName = schemaName;
-  tab.tableName = "";
-  resetTabQueryState(tab);
-  renderAllSidebar();
-  schedulePersist();
-  await syncCatalog(tab, false);
+  await syncCatalog(tab, false, { schemaName });
 }
 
 interface QueryTabContext {
@@ -2655,7 +2700,7 @@ async function loadColumns(tab: TabState): Promise<void> {
 function updateCompletions(tab: TabState, columns?: ResourceItem[]): void {
   const tables = state.catalog.tables.map((table) => ({
     name: table.name,
-    detail: tab.dbName,
+    detail: state.catalog.dbName,
   }));
   const columnItems = (columns ?? columnCache.get(
     [tab.connectionId, tab.instanceName, tab.dbName, tab.schemaName, tab.tableName].join("\u0000"),
@@ -4413,7 +4458,8 @@ async function refreshCatalog(): Promise<void> {
     state.catalog.instances = [];
     state.catalog.tables = [];
     state.history.loaded = false;
-    await syncCatalog(tab, true);
+    // 刷新对象列表时保持当前浏览位置，而不是跳回查询标签的库。
+    await syncCatalog(tab, true, state.catalog.instanceName ? {} : undefined);
   }
 }
 

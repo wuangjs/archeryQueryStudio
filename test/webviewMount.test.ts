@@ -244,6 +244,10 @@ describe("webview mount", () => {
     expect(window.document.querySelector<HTMLSelectElement>("#instance-select")?.value).toBe(
       "prod-mysql",
     );
+    // Browsing another database must not rewrite the query tab context.
+    const contextPath = window.document.querySelector("#context-path")?.textContent ?? "";
+    expect(contextPath).toContain("shop");
+    expect(contextPath).not.toContain("analytics");
     window.close();
   });
 
