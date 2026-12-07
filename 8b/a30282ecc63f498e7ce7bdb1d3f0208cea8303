@@ -1,0 +1,24 @@
+test/webviewMount.test.ts
+  s_abe1f9b76ce409::t_2408a48a7f2385 247-250
+webview/main.ts
+  s_abe1f9b76ce409::t_4a0f33438e58fb 1265-1270,1303,1355,4461-4462
+  s_abe1f9b76ce409::t_0e7c9ebc5802d2 2230-2238,2303-2305
+  s_abe1f9b76ce409::t_e5f891ad338218 2140-2150,2163-2184,2186,2201-2202,2243,2246-2249,2256-2257,2287-2294,2298,2311-2313,2344,2348-2350,2371,2383,2389-2395,2399,2402,2405,2408,2411
+  s_abe1f9b76ce409::t_ee962c4e881da2 997,1113-1114,1120-1121,2451,2463,2471,2703
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ba30282ecc63f498e7ce7bdb1d3f0208cea8303",
+  "prompts": {},
+  "sessions": {
+    "s_abe1f9b76ce409": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f25fe67d-4c64-4504-8a79-faf9ae4fddd0",
+        "model": "unknown"
+      },
+      "human_author": "吴昂 <837895219@qq.com>"
+    }
+  }
+}
