@@ -177,9 +177,17 @@ const theme = EditorView.theme(
     ".cm-completionLabel": { fontFamily: "var(--vscode-editor-font-family)" },
     ".cm-completionDetail": { color: "var(--vscode-descriptionForeground)", marginLeft: "8px" },
     ".cm-placeholder": { color: "var(--vscode-input-placeholderForeground)" },
+    // 括号匹配只给柔和底色，避免边框/描边压住紧贴括号的原生光标（caret 无 drawSelection 时由浏览器绘制，无法调整层级）。
     ".cm-matchingBracket": {
-      backgroundColor: "var(--vscode-editorBracketMatch-background)",
-      outline: "1px solid var(--vscode-editorBracketMatch-border)",
+      backgroundColor: "var(--vscode-editorBracketMatch-background, rgba(0, 100, 150, 0.28))",
+      outline: "none",
+      borderRadius: "2px",
+    },
+    ".cm-nonmatchingBracket": {
+      backgroundColor: "var(--vscode-editorError-foreground, #f14c4c)",
+      color: "var(--vscode-editor-background, #1e1e1e)",
+      outline: "none",
+      borderRadius: "2px",
     },
     ".cm-searchMatch": {
       backgroundColor: "var(--vscode-editor-findMatchHighlightBackground)",
