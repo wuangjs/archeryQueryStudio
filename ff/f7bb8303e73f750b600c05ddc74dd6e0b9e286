@@ -1,0 +1,24 @@
+package.json
+  s_abe1f9b76ce409::t_95e0bac666a5d9 5
+CHANGELOG.md
+  s_abe1f9b76ce409::t_9bdc99a088fc32 3-7,9
+  s_abe1f9b76ce409::t_7bf0af943f14e8 8
+package-lock.json
+  s_abe1f9b76ce409::t_76f5dc370c7ce1 3,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fff7bb8303e73f750b600c05ddc74dd6e0b9e286",
+  "prompts": {},
+  "sessions": {
+    "s_abe1f9b76ce409": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f25fe67d-4c64-4504-8a79-faf9ae4fddd0",
+        "model": "unknown"
+      },
+      "human_author": "吴昂 <837895219@qq.com>"
+    }
+  }
+}
